@@ -224,165 +224,294 @@
   </footer>
 
   <script>
-    const API = "https://rickandmortyapi.com/api/character";
+   
+const API = "https://rickandmortyapi.com/api/character";
 
-    const characters = document.getElementById("characters");
-    const message = document.getElementById("message");
-    const search = document.getElementById("search");
-    const status = document.getElementById("status");
-    const species = document.getElementById("species");
-    const total = document.getElementById("total");
-    const pageText = document.getElementById("page");
+const characters = document.getElementById("characters");
+const message = document.getElementById("message");
+const search = document.getElementById("search");
+const status = document.getElementById("status");
+const species = document.getElementById("species");
+const total = document.getElementById("total");
+const pageText = document.getElementById("page");
 
-    const previous = document.getElementById("previous");
-    const next = document.getElementById("next");
+const previous = document.getElementById("previous");
+const next = document.getElementById("next");
 
-    let currentPage = 1;
-    let totalPages = 1;
-    let searchTimer;
+let currentPage = 1;
+let totalPages = 1;
+let searchTimer;
+let controller;
+let requestId = 0;
 
-    async function loadCharacters() {
-      message.textContent = "Carregando personagens...";
-      message.style.display = "block";
-      characters.innerHTML = "";
+// Imagem alternativa caso alguma imagem não carregue
+const fallbackImage =
+  "data:image/svg+xml;charset=UTF-8," +
+  encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="300" height="300">
+      <rect width="100%" height="100%" fill="#151f32"/>
+      <text x="50%" y="50%" fill="#50e3a4"
+        font-size="20" text-anchor="middle">
+        Imagem indisponível
+      </text>
+    </svg>
+  `);
 
-      const params = new URLSearchParams({
-        page: currentPage
-      });
+// Função para buscar os personagens
+async function loadCharacters() {
 
-      if (search.value.trim()) {
-        params.append("name", search.value.trim());
-      }
+  // Cancela a requisição anterior
+  if (controller) {
+    controller.abort();
+  }
 
-      if (status.value) {
-        params.append("status", status.value);
-      }
+  controller = new AbortController();
 
-      if (species.value) {
-        params.append("species", species.value);
-      }
+  const signal = controller.signal;
+  const currentRequest = ++requestId;
+
+  message.textContent = "Carregando personagens...";
+  message.style.display = "block";
+
+  previous.disabled = true;
+  next.disabled = true;
+
+  const params = new URLSearchParams({
+    page: currentPage
+  });
+
+  if (search.value.trim()) {
+    params.append("name", search.value.trim());
+  }
+
+  if (status.value) {
+    params.append("status", status.value);
+  }
+
+  if (species.value) {
+    params.append("species", species.value);
+  }
+
+  try {
+
+    let data;
+    let response;
+
+    // Tenta carregar até 3 vezes
+    for (let attempt = 1; attempt <= 3; attempt++) {
 
       try {
-        const response = await fetch(`${API}?${params}`);
 
-        if (!response.ok) {
-          throw new Error("Personagens não encontrados.");
-        }
-
-        const data = await response.json();
-
-        totalPages = data.info.pages;
-
-        total.textContent =
-          `Encontrados ${data.info.count} personagens`;
-
-        pageText.textContent =
-          `Página ${currentPage} de ${totalPages}`;
-
-        previous.disabled = currentPage === 1;
-        next.disabled = currentPage === totalPages;
-
-        data.results.forEach(character => {
-          const card = document.createElement("article");
-          card.className = "card";
-
-          const statusClass =
-            character.status.toLowerCase() === "alive"
-              ? "alive"
-              : character.status.toLowerCase() === "dead"
-                ? "dead"
-                : "";
-
-          card.innerHTML = `
-            <img
-              src="${character.image}"
-              alt="${character.name}"
-              loading="lazy"
-            >
-
-            <div class="card-content">
-              <h2>${character.name}</h2>
-
-              <span class="status ${statusClass}">
-                ${translateStatus(character.status)}
-              </span>
-
-              <p><strong>Espécie:</strong> ${character.species}</p>
-              <p><strong>Gênero:</strong> ${translateGender(character.gender)}</p>
-              <p><strong>Origem:</strong> ${character.origin.name}</p>
-              <p><strong>Localização:</strong> ${character.location.name}</p>
-            </div>
-          `;
-
-          characters.appendChild(card);
+        response = await fetch(`${API}?${params}`, {
+          signal
         });
 
-        message.style.display = "none";
+        if (!response.ok) {
+          throw new Error(`Erro HTTP: ${response.status}`);
+        }
+
+        data = await response.json();
+        break;
 
       } catch (error) {
-        message.textContent =
-          "Não foi possível carregar os personagens. Tente novamente.";
-        total.textContent = "";
-        previous.disabled = true;
-        next.disabled = true;
+
+        if (error.name === "AbortError") {
+          return;
+        }
+
+        // Não tenta novamente quando a busca não encontra resultados
+        if (response && response.status === 404) {
+          throw error;
+        }
+
+        // Última tentativa
+        if (attempt === 3) {
+          throw error;
+        }
+
+        // Aguarda antes de tentar novamente
+        await new Promise(resolve =>
+          setTimeout(resolve, 700 * attempt)
+        );
       }
     }
 
-    function translateStatus(value) {
-      const translations = {
-        Alive: "Vivo",
-        Dead: "Morto",
-        unknown: "Desconhecido"
-      };
+    // Ignora respostas de pesquisas antigas
+    if (currentRequest !== requestId) return;
 
-      return translations[value] || value;
-    }
+    totalPages = data.info.pages;
 
-    function translateGender(value) {
-      const translations = {
-        Male: "Masculino",
-        Female: "Feminino",
-        Genderless: "Sem gênero",
-        unknown: "Desconhecido"
-      };
+    total.textContent =
+      `Encontrados ${data.info.count} personagens`;
 
-      return translations[value] || value;
-    }
+    pageText.textContent =
+      `Página ${currentPage} de ${totalPages}`;
 
-    search.addEventListener("input", () => {
-      clearTimeout(searchTimer);
+    previous.disabled = currentPage === 1;
+    next.disabled = currentPage === totalPages;
 
-      searchTimer = setTimeout(() => {
-        currentPage = 1;
-        loadCharacters();
-      }, 400);
+    characters.innerHTML = "";
+
+    data.results.forEach((character, index) => {
+
+      const card = document.createElement("article");
+      card.className = "card";
+
+      const statusClass =
+        character.status.toLowerCase() === "alive"
+          ? "alive"
+          : character.status.toLowerCase() === "dead"
+            ? "dead"
+            : "";
+
+      card.innerHTML = `
+        <img
+          src="${character.image}"
+          alt="${character.name}"
+          ${index < 4
+            ? 'fetchpriority="high" loading="eager"'
+            : 'loading="lazy"'}
+        >
+
+        <div class="card-content">
+          <h2>${character.name}</h2>
+
+          <span class="status ${statusClass}">
+            ${translateStatus(character.status)}
+          </span>
+
+          <p><strong>Espécie:</strong> ${character.species}</p>
+          <p><strong>Gênero:</strong> ${translateGender(character.gender)}</p>
+          <p><strong>Origem:</strong> ${character.origin.name}</p>
+          <p><strong>Localização:</strong> ${character.location.name}</p>
+        </div>
+      `;
+
+      const img = card.querySelector("img");
+
+// Tenta carregar a imagem novamente
+let imageAttempts = 0;
+const maxImageAttempts = 3;
+
+img.addEventListener("error", () => {
+
+  if (imageAttempts < maxImageAttempts) {
+
+    imageAttempts++;
+
+    setTimeout(() => {
+
+      // Tenta novamente usando a URL original
+      img.src = character.image + "?retry=" + imageAttempts;
+
+    }, 1000 * imageAttempts);
+
+  } else {
+
+    img.onerror = null;
+    img.src = fallbackImage;
+
+  }
+
+});
+
+      characters.appendChild(card);
     });
 
-    status.addEventListener("change", () => {
-      currentPage = 1;
-      loadCharacters();
-    });
+    message.style.display = "none";
 
-    species.addEventListener("change", () => {
-      currentPage = 1;
-      loadCharacters();
-    });
+  } catch (error) {
 
-    previous.addEventListener("click", () => {
-      if (currentPage > 1) {
-        currentPage--;
-        loadCharacters();
-      }
-    });
+    if (error.name === "AbortError") return;
 
-    next.addEventListener("click", () => {
-      if (currentPage < totalPages) {
-        currentPage++;
-        loadCharacters();
-      }
-    });
+    if (currentRequest !== requestId) return;
 
+    message.innerHTML = `
+      <p>Não foi possível carregar os personagens.</p>
+      <button id="retryButton" style="margin-top:15px">
+        Tentar novamente
+      </button>
+    `;
+
+    document.getElementById("retryButton")
+      .addEventListener("click", loadCharacters);
+
+    previous.disabled = currentPage === 1;
+    next.disabled = currentPage >= totalPages;
+  }
+}
+
+// Traduz o status
+function translateStatus(value) {
+
+  const translations = {
+    Alive: "Vivo",
+    Dead: "Morto",
+    unknown: "Desconhecido"
+  };
+
+  return translations[value] || value;
+}
+
+// Traduz o gênero
+function translateGender(value) {
+
+  const translations = {
+    Male: "Masculino",
+    Female: "Feminino",
+    Genderless: "Sem gênero",
+    unknown: "Desconhecido"
+  };
+
+  return translations[value] || value;
+}
+
+// Pesquisa com pequeno intervalo
+search.addEventListener("input", () => {
+
+  clearTimeout(searchTimer);
+
+  searchTimer = setTimeout(() => {
+    currentPage = 1;
     loadCharacters();
+  }, 400);
+});
+
+// Filtro de status
+status.addEventListener("change", () => {
+  currentPage = 1;
+  loadCharacters();
+});
+
+// Filtro de espécie
+species.addEventListener("change", () => {
+  currentPage = 1;
+  loadCharacters();
+});
+
+// Página anterior
+previous.addEventListener("click", () => {
+
+  if (currentPage > 1) {
+    currentPage--;
+    loadCharacters();
+  }
+});
+
+// Próxima página
+next.addEventListener("click", () => {
+
+  if (currentPage < totalPages) {
+    currentPage++;
+    loadCharacters();
+  }
+});
+
+// Carrega os personagens ao abrir o site
+loadCharacters();
+
+
+
   </script>
 
 </body>
